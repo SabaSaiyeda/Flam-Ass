@@ -1,0 +1,10 @@
+{
+  "db_path": "queuectl.db",
+  "default_max_retries": 4,
+  "backoff_base": 2.5,
+  "max_backoff_seconds": 300,
+  "worker_timeout_seconds": 300,
+  "poll_interval_seconds": 1.0,
+  "cleanup_completed_after_hours": 24,
+  "cleanup_dead_after_days": 7
+}

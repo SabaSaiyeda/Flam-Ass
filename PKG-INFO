@@ -1,0 +1,421 @@
+Metadata-Version: 2.4
+Name: queuectl
+Version: 1.0.0
+Summary: CLI-based background job queue system
+Author: GitHub Copilot
+Classifier: Development Status :: 4 - Beta
+Classifier: Intended Audience :: Developers
+Classifier: License :: OSI Approved :: MIT License
+Classifier: Operating System :: OS Independent
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.8
+Classifier: Programming Language :: Python :: 3.9
+Classifier: Programming Language :: Python :: 3.10
+Classifier: Programming Language :: Python :: 3.11
+Requires-Python: >=3.8
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Dynamic: author
+Dynamic: classifier
+Dynamic: description
+Dynamic: description-content-type
+Dynamic: license-file
+Dynamic: requires-python
+Dynamic: summary
+
+# queuectl - CLI-based Background Job Queue System
+
+A minimal, production-grade job queue system that manages background jobs with worker processes, handles retries using exponential backoff, and maintains a Dead Letter Queue (DLQ) for permanently failed jobs.
+
+## Features
+
+- ✅ **Job Management**: Add, list, and monitor background jobs
+- ✅ **Multiple Workers**: Run multiple worker processes in parallel
+- ✅ **Retry Logic**: Automatic retries with exponential backoff
+- ✅ **Dead Letter Queue**: Failed jobs moved to DLQ after exhausting retries
+- ✅ **Persistent Storage**: SQLite-based storage survives restarts
+- ✅ **CLI Interface**: Complete command-line interface
+- ✅ **Configuration**: Configurable retry counts and backoff settings
+- ✅ **Thread Safety**: Proper job locking prevents duplicate processing
+
+## Quick Start
+
+### Installation
+
+```bash
+# Clone or download the project
+git clone <repository-url>
+cd queuectl
+
+# No external dependencies required - uses Python standard library only
+# Optional: Install in development mode
+pip install -e .
+```
+
+### Basic Usage
+
+```bash
+# Add a job to the queue
+python queuectl.py add "echo 'Hello World'"
+
+# List all jobs
+python queuectl.py list
+
+# Check queue status
+python queuectl.py status
+
+# Run a worker to process jobs
+python queuectl.py worker
+
+# Get help
+python queuectl.py --help
+```
+
+## Job Specification
+
+Each job contains the following fields:
+
+```json
+{
+  "id": "unique-job-id",
+  "command": "echo 'Hello World'",
+  "state": "pending",
+  "attempts": 0,
+  "max_retries": 3,
+  "created_at": "2025-11-04T10:30:00Z",
+  "updated_at": "2025-11-04T10:30:00Z",
+  "last_error": null,
+  "next_retry_at": null
+}
+```
+
+## Job Lifecycle
+
+| State | Description |
+|-------|-------------|
+| `pending` | Waiting to be picked up by a worker |
+| `processing` | Currently being executed |
+| `completed` | Successfully executed |
+| `failed` | Failed, but retryable |
+| `dead` | Permanently failed (moved to DLQ) |
+
+## CLI Commands
+
+### Add a Job
+
+```bash
+# Basic job
+python queuectl.py add "sleep 5"
+
+# Job with custom retry count
+python queuectl.py add "curl https://api.example.com" --retries 5
+
+# Complex command
+python queuectl.py add "python -c \"import time; time.sleep(2); print('Done')\""
+```
+
+### List Jobs
+
+```bash
+# List all jobs
+python queuectl.py list
+
+# List jobs by state
+python queuectl.py list --state pending
+python queuectl.py list --state failed
+python queuectl.py list --state dead
+
+# JSON output
+python queuectl.py list --json
+```
+
+### Queue Status
+
+```bash
+# Show queue statistics
+python queuectl.py status
+
+# JSON output
+python queuectl.py status --json
+```
+
+### Worker Management
+
+```bash
+# Run a worker (blocks until stopped)
+python queuectl.py worker
+
+# Run with custom worker ID
+python queuectl.py worker --worker-id my-worker-1
+
+# Run multiple workers in separate terminals
+python queuectl.py worker --worker-id worker-1 &
+python queuectl.py worker --worker-id worker-2 &
+python queuectl.py worker --worker-id worker-3 &
+```
+
+### Job Details
+
+```bash
+# Get details of a specific job
+python queuectl.py get <job-id>
+
+# JSON output
+python queuectl.py get <job-id> --json
+```
+
+### Clear Jobs
+
+```bash
+# Clear all completed jobs (with confirmation)
+python queuectl.py clear --state completed
+
+# Clear all jobs (with confirmation)
+python queuectl.py clear
+
+# Force clear without confirmation
+python queuectl.py clear --force
+
+# Clear specific state
+python queuectl.py clear --state dead --force
+```
+
+### Configuration Management
+
+```bash
+# Show all configuration
+python queuectl.py config
+
+# Get specific setting
+python queuectl.py config --get default_max_retries
+
+# Set configuration value
+python queuectl.py config --set default_max_retries 5
+python queuectl.py config --set backoff_base 3.0
+```
+
+## Configuration Options
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `db_path` | `queuectl.db` | Path to SQLite database |
+| `default_max_retries` | `3` | Default retry count for new jobs |
+| `backoff_base` | `2.0` | Base for exponential backoff (delay = base ^ attempts) |
+| `max_backoff_seconds` | `300` | Maximum backoff delay (5 minutes) |
+| `worker_timeout_seconds` | `300` | Maximum job execution time |
+| `poll_interval_seconds` | `1.0` | Worker polling interval |
+
+## Architecture Overview
+
+### Components
+
+1. **Job Model** (`models.py`): Job data structure and state management
+2. **Storage Layer** (`storage.py`): SQLite-based persistent storage with locking
+3. **Worker Process** (`worker.py`): Job execution with retry logic
+4. **CLI Interface** (`cli.py`): Command-line interface
+5. **Configuration** (`config.py`): Configuration management
+
+### Data Persistence
+
+- **SQLite Database**: All job data persists across restarts
+- **WAL Mode**: Enabled for better concurrency
+- **Atomic Operations**: Job claiming uses database transactions
+- **Indexing**: Optimized queries for job states and retry times
+
+### Worker Logic
+
+1. **Job Claiming**: Workers atomically claim jobs to prevent duplicates
+2. **Command Execution**: Uses `subprocess` with timeout and error handling
+3. **Retry Logic**: Exponential backoff with configurable base and maximum delay
+4. **Graceful Shutdown**: Workers finish current jobs before stopping
+5. **Stale Job Cleanup**: Automatic cleanup of jobs stuck in processing
+
+### Retry Mechanism
+
+The retry mechanism implements exponential backoff:
+
+```python
+delay = min(backoff_base ^ attempts, max_backoff_seconds)
+```
+
+- **Attempt 1**: 2^1 = 2 seconds
+- **Attempt 2**: 2^2 = 4 seconds  
+- **Attempt 3**: 2^3 = 8 seconds
+- **Max**: Capped at `max_backoff_seconds` (default: 300s)
+
+After exhausting retries, jobs move to the Dead Letter Queue (DLQ).
+
+## Testing
+
+### Run Test Suite
+
+```bash
+# Run comprehensive test suite
+python test_queuectl.py
+```
+
+The test suite validates:
+
+- ✅ Job creation and storage
+- ✅ CLI command functionality
+- ✅ Worker job execution
+- ✅ Failure handling and retries
+- ✅ Multiple worker coordination
+- ✅ Configuration management
+- ✅ Data persistence across restarts
+
+### Demo Script
+
+```bash
+# Run interactive demo
+python demo_queuectl.py
+```
+
+The demo script shows:
+
+- Adding various types of jobs
+- Worker processing jobs
+- Failure handling and DLQ
+- Configuration management
+- Queue status monitoring
+
+### Manual Testing Scenarios
+
+#### Test 1: Basic Job Completion
+
+```bash
+# Add a simple job
+python queuectl.py add "echo 'Test successful'"
+
+# Run worker briefly
+timeout 5 python queuectl.py worker
+
+# Verify completion
+python queuectl.py list --state completed
+```
+
+#### Test 2: Job Failure and Retry
+
+```bash
+# Add a failing job
+python queuectl.py add "exit 1" --retries 2
+
+# Run worker and observe retries
+python queuectl.py worker &
+sleep 10
+pkill -f "python queuectl.py worker"
+
+# Check job moved to DLQ
+python queuectl.py list --state dead
+```
+
+#### Test 3: Multiple Workers
+
+```bash
+# Add multiple jobs
+for i in {1..5}; do
+  python queuectl.py add "sleep 2; echo 'Job $i done'"
+done
+
+# Run multiple workers
+python queuectl.py worker --worker-id worker1 &
+python queuectl.py worker --worker-id worker2 &
+
+# Monitor progress
+watch python queuectl.py status
+```
+
+#### Test 4: Persistence
+
+```bash
+# Add jobs
+python queuectl.py add "echo 'Persistent job'"
+
+# Stop and restart (simulating system restart)
+# Jobs should still be there
+python queuectl.py list
+```
+
+## Assumptions & Trade-offs
+
+### Assumptions
+
+1. **Command Execution**: Jobs are shell commands that can be executed via `subprocess`
+2. **Single Machine**: System designed for single-machine deployment
+3. **SQLite Limitations**: Suitable for moderate workloads (not high-throughput distributed systems)
+4. **Error Handling**: Commands that exit with non-zero code are considered failed
+5. **Network Dependencies**: No built-in handling for network partitions or distributed scenarios
+
+### Trade-offs
+
+#### Simplicity vs Features
+- **Chosen**: Simple, focused implementation over feature-rich system
+- **Benefits**: Easy to understand, maintain, and debug
+- **Limitations**: No advanced features like job priorities, scheduling, or web UI
+
+#### SQLite vs Distributed Database  
+- **Chosen**: SQLite for persistence
+- **Benefits**: Zero-configuration, ACID compliance, good enough concurrency
+- **Limitations**: Single machine only, limited concurrent writers
+
+#### Process-based vs Thread-based Workers
+- **Chosen**: Single-threaded worker processes
+- **Benefits**: Isolation, easier debugging, graceful shutdown
+- **Limitations**: Higher memory usage than threads
+
+#### Polling vs Event-driven
+- **Chosen**: Polling-based job discovery
+- **Benefits**: Simple implementation, works reliably
+- **Limitations**: Slight delay in job pickup, constant CPU usage
+
+## Production Considerations
+
+### Monitoring
+
+- Monitor worker processes with process managers (systemd, supervisor)
+- Set up log aggregation for worker logs
+- Monitor database size and job queue depths
+- Alert on high failure rates or DLQ growth
+
+### Scaling
+
+- Run multiple worker processes for parallel execution
+- Use separate databases for different job types if needed
+- Consider migration to distributed queue (Redis, RabbitMQ) for higher scales
+
+### Security
+
+- Validate job commands to prevent code injection
+- Run workers with limited system privileges
+- Secure database file permissions
+- Consider sandboxing job execution
+
+### Maintenance
+
+- Regular cleanup of old completed/dead jobs
+- Database maintenance (VACUUM, analyze)
+- Log rotation for worker logs
+- Backup job data for critical workloads
+
+## Requirements
+
+- **Python**: 3.8 or higher
+- **Operating System**: Any (Windows, Linux, macOS)
+- **Dependencies**: None (uses Python standard library only)
+- **Database**: SQLite (included with Python)
+
+## License
+
+MIT License - see LICENSE file for details.
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Add tests for new functionality  
+4. Ensure all tests pass
+5. Submit a pull request
+
+## Support
+
+For issues, questions, or contributions, please use the project's issue tracker.

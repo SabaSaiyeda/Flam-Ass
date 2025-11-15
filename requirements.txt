@@ -1,0 +1,9 @@
+# Requirements for queuectl
+# 
+# This project uses only Python standard library modules.
+# No external dependencies are required for core functionality.
+#
+# For development/testing (optional):
+# pytest>=7.0.0
+# black>=22.0.0
+# flake8>=4.0.0
